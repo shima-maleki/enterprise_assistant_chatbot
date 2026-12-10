@@ -1,16 +1,16 @@
 # ResearchOps AI
 
-**Enterprise Agentic RAG for Live AI Paper Intelligence**
+**Retrieval-Augmented Generation for AI Research Paper Intelligence**
 
 ResearchOps AI is a portfolio-ready AI engineering project that ingests live AI research papers from arXiv, stores semantic embeddings and paper metadata in Qdrant Cloud, and exposes a FastAPI + React application for paper search and streaming RAG chat with source citations.
 
-The project is designed for hiring managers and technical reviewers to evaluate practical AI application engineering skills: external API integration, ingestion pipelines, vector databases, LangGraph-based agentic RAG, streaming LLM UX, source-grounded answers, typed backend APIs, a modern frontend, Docker packaging, and test coverage.
+The project is designed for hiring managers and technical reviewers to evaluate practical AI application engineering skills: external API integration, ingestion pipelines, vector databases, LangGraph-based RAG orchestration, streaming LLM UX, source-grounded answers, typed backend APIs, a modern frontend, Docker packaging, and test coverage.
 
 ## What This Project Demonstrates
 
 - **Live data ingestion:** fetches recent AI papers from arXiv categories `cs.AI`, `cs.CL`, `cs.LG`, and `cs.IR`.
-- **Production-style RAG pipeline:** embeds paper title + abstract, stores vectors in Qdrant Cloud, retrieves relevant context, and generates grounded answers.
-- **Agentic workflow:** uses LangGraph to structure the RAG flow around retrieval, context handling, answer generation, and citation formatting.
+- **RAG pipeline:** embeds paper title + abstract, stores vectors in Qdrant Cloud, retrieves relevant context, and generates grounded answers.
+- **Workflow orchestration:** non-streaming requests use LangGraph with conditional routing based on retrieval availability. Streaming requests use a separate retrieval and generation path.
 - **Streaming UX:** streams chat responses from the backend to the React frontend and renders answers as Markdown.
 - **Source citations:** returns paper titles and PDF URLs from Qdrant payload metadata.
 - **Search experience:** supports keyword and category search over ingested paper metadata.
@@ -39,9 +39,12 @@ flowchart TB
     RagService --> Retriever[Retriever Tool<br/>Query embedding + vector search]
     Retriever --> Embeddings
     Retriever --> Qdrant
-    RagService --> Agent[LangGraph RAG Agent<br/>retrieve, grade, generate, cite]
-    Agent --> LLM[OpenAI Chat Model<br/>Markdown answer generation]
-    Agent --> ChatAPI
+    Retriever --> LLM[OpenAI Chat Model<br/>Streaming Markdown answer generation]
+    LLM --> ChatAPI
+    Frontend -->|POST /chat| NonStream[Non-streaming Chat Route]
+    NonStream --> Graph[LangGraph workflow<br/>retrieve, route, generate or fallback, format sources]
+    Graph --> Retriever
+    Graph --> LLM
 
     ChatAPI -->|NDJSON stream<br/>delta, sources, done| Frontend
 ```
@@ -53,7 +56,7 @@ flowchart TB
 3. The backend calls arXiv, normalizes paper data, removes duplicate arXiv versions, embeds title + abstract, creates the Qdrant collection if needed, and upserts vectors with metadata payloads.
 4. The user searches papers by keyword or category.
 5. The user asks a research question in chat.
-6. The backend embeds the question, retrieves relevant papers from Qdrant, passes grounded context into the LangGraph RAG agent, streams a Markdown-formatted answer, and returns source citations.
+6. The backend embeds the question, retrieves relevant papers from Qdrant, streams a Markdown-formatted answer directly through the RAG service, and returns source links. The non-streaming endpoint instead uses the LangGraph workflow.
 7. The frontend renders the streamed answer progressively and displays paper sources as links.
 
 ## React based Frontend
@@ -74,9 +77,9 @@ flowchart TB
 ## Repository Structure
 
 ```text
-researchops-ai/
+researchops-rag/
 ├── backend/
-│   ├── agents/          # LangGraph RAG agent, state, retriever tool
+│   ├── agents/          # LangGraph RAG workflow, state, retriever tool
 │   ├── api/             # FastAPI route modules
 │   ├── core/            # settings, logging, middleware
 │   ├── ingestion/       # arXiv client, normalizer, ingestion pipeline
@@ -290,6 +293,14 @@ npm run build
 - **Streaming uses newline-delimited JSON** so the frontend can process answer deltas, source events, and completion events without a heavy protocol.
 - **Markdown rendering is handled in the frontend** so model responses can be readable without custom formatting logic.
 - **Secrets are environment-only** and `.env` is ignored.
+
+## Current limitations and future work
+
+- Retrieval uses paper titles and abstracts, not full-text papers.
+- The LangGraph context-grading node is currently a pass-through; routing checks whether retrieval returned papers, not their semantic relevance.
+- Streaming bypasses LangGraph. Autonomous tool selection, query rewriting and iterative retrieval are not implemented.
+- Source links identify retrieved papers; they do not independently establish answer faithfulness.
+- Future work: relevance grading, bounded query rewriting and retrieval retries, and measured retrieval and answer-quality evaluation.
 
 ## Contact
 Name: Shima Maleki
